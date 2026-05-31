@@ -154,6 +154,8 @@ totalPayloadBytes   accepted payload bytes
 
 `bytesReceived` is intentionally not incremented by the parser because the parser does not perform reads from the transport. Integration code can update it when bytes enter the ring buffer.
 
+At runtime, `RuntimeSession` keeps these parser counters available through `protocolStats()` and folds them into `RuntimeSummary` alongside send counts, sequence statistics, runtime duration, and TX/RX rates.
+
 ## Sequence Tracking
 
 `SequenceTracker` is separate from parsing. It should observe sequence numbers only after CRC validation.
@@ -199,4 +201,4 @@ These tests define parser behavior against stream conditions rather than ideal m
 - The parser requires caller-managed ring buffer capacity.
 - `bytesReceived` is an integration counter, not parser-owned state.
 
-Potential future work includes explicit wire endianness, zero-copy payload views, CRC over contiguous ring-buffer windows, richer diagnostics aggregation, and additional transport backends.
+Potential future work includes explicit wire endianness, zero-copy payload views, CRC over contiguous ring-buffer windows, and transport-backed runtime integration.

@@ -2,6 +2,51 @@
 
 All notable changes to `UsbLinkStabilityTester` are documented here.
 
+## v0.3.0 - Runtime Configuration and Summary
+
+`v0.3.0` moves the project from protocol-only validation toward an executable diagnostics runtime. The main engineering goal is to make the synthetic packet flow configurable and observable end to end: generation, encoding, ring-buffer ingestion, parsing, sequence tracking, and summary reporting.
+
+### Runtime Subsystem
+
+- Added `RuntimeConfig` as the construction input for `RuntimeSession`.
+- Added configurable packet count, generated payload size, and sender rate.
+- Updated `RuntimeSession` to drive the runtime through `senderTick()` and `receiverTick()`.
+- Added scheduled sending with `std::chrono::steady_clock` and `sendRateHz`.
+- Kept runtime traffic deterministic by generating incremental payloads and in-order sequence numbers.
+
+Why it matters: runtime behavior is no longer tied to hardcoded packet counts or payload sizes. Tests and diagnostics can now validate behavior through explicit configuration.
+
+### Runtime Observability
+
+- Added `RuntimeSummary` aggregation for packet counters, parser counters, sequence counters, runtime duration, and TX/RX rates.
+- Added packet send accounting alongside parser-derived received packet accounting.
+- Added runtime summary printing after the session completes.
+- Preserved direct access to `protocolStats()` and `sequenceStats()` for lower-level inspection.
+
+Why it matters: the runtime now reports both integrity metrics and delivery metrics in one summary, while still exposing the underlying parser and sequence statistics.
+
+### CLI and Application Flow
+
+- Added CLI argument parsing for `--count`, `--payload-size`, and `--rate`.
+- Updated the application entry point to map CLI arguments into `RuntimeConfig`.
+- Wired the application flow through `RuntimeSession`, `PayloadGenerator`, `PacketEncoder`, `RingBuffer`, the packet parser, `SequenceTracker`, and `RuntimeSummary`.
+
+Why it matters: users can run the executable with different packet counts, payload sizes, and send rates without changing source code.
+
+### Validation
+
+- Added runtime tests that construct `RuntimeConfig` explicitly.
+- Added coverage proving packet count controls generated packet volume.
+- Added coverage proving payload size controls accepted payload byte totals.
+- Added `RuntimeSummary` assertions for sent/received packet counts, parser statistics, sequence statistics, runtime duration, and TX/RX rates.
+
+Why it matters: runtime behavior is now tested at the same observable boundaries that the executable reports.
+
+### Documentation
+
+- Updated project documentation for the v0.3 runtime architecture, CLI usage, runtime summary metrics, and current application flow.
+- Clarified that the current default runtime is an in-process diagnostics loop and is not yet wired to the serial transport backend.
+
 ## v0.2.0 - Protocol Layer Maturity
 
 `v0.2.0` moves the project from transport scaffolding into deterministic protocol validation. The main engineering goal is to make packet reconstruction observable, reproducible, and resilient to realistic USB/serial stream behavior: fragmentation, corruption, noise, and alignment loss.

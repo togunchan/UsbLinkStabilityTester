@@ -1,10 +1,21 @@
 # UsbLinkStabilityTester
 
-`UsbLinkStabilityTester` is a C++20 USB/serial diagnostics project focused on deterministic reconstruction and validation of packet streams over unreliable byte-oriented transports.
+`UsbLinkStabilityTester` is a C++20 USB/serial diagnostics project focused on deterministic generation, reconstruction, and validation of packet streams over unreliable byte-oriented transports.
 
-The current `v0.2.0` focus is the protocol layer: framed packet encoding, CRC validation, stateful stream parsing, sequence tracking, and observable recovery from corrupted or fragmented input.
+The current `v0.3.0` focus adds a configurable runtime layer on top of the protocol layer: synthetic packet generation, scheduled sender/receiver ticks, CLI-configured runtime settings, and runtime summaries that combine protocol and sequence statistics.
 
 ## Current Scope
+
+### Runtime
+
+- RuntimeSession-driven packet generation and in-process loopback through `RingBuffer`.
+- RuntimeConfig-controlled packet count, payload size, and send rate.
+- CLI flags for packet count, payload size, and send rate.
+- RuntimeSummary aggregation for sent/received packets, parser statistics, sequence statistics, runtime duration, and TX/RX rates.
+- Sender scheduling through `senderTick()` and `sendRateHz`.
+- Runtime metrics for duration, TX rate, and RX rate.
+
+### Protocol
 
 - Deterministic packet framing over raw USB/serial byte streams.
 - Stateful parser with explicit recovery states.
@@ -17,35 +28,93 @@ The current `v0.2.0` focus is the protocol layer: framed packet encoding, CRC va
 - Protocol-level counters for valid traffic, invalid traffic, CRC failures, malformed headers, resynchronization, discarded bytes, and payload throughput.
 - Sequence tracking for loss, duplicate, and reordered packet detection.
 
-The project is intentionally validation-oriented. The parser is tested against stream behavior that serial systems actually produce: partial frames, noise before valid packets, corrupted headers, CRC mismatches, back-to-back packets, and magic-byte patterns inside payloads.
+The project is intentionally validation-oriented. The runtime is tested through configurable packet flow, summary metrics, protocol statistics, and sequence statistics. The parser internals are also tested against stream behavior that serial systems actually produce: partial frames, noise before valid packets, corrupted headers, CRC mismatches, back-to-back packets, and magic-byte patterns inside payloads.
 
 ## Architecture
 
 ```text
-Application / Diagnostics
+CLI / Application
           |
           v
-Protocol Layer
-  - packet encoding
-  - stream parser state machine
-  - CRC validation
-  - recovery accounting
-  - sequence tracking
+RuntimeSession
+  owns:
+  - RuntimeConfig
+  - RingBuffer
+  - ParseState
+  - ProtocolStats
+  - SequenceTracker
+
+  orchestrates:
+  - senderTick()
+  - receiverTick()
           |
-          v
-Core Utilities
-  - RingBuffer stream storage
-          |
-          v
-Transport Layer
-  - ISerialTransport
-  - POSIX serial backend
-          |
-          v
-OS driver + USB/serial device
+          +--> PayloadGenerator
+          +--> PacketEncoder
+          +--> Packet Parser
+          +--> RuntimeSummary
 ```
 
-Transport code moves bytes. Protocol code decides whether those bytes form a valid packet. Diagnostics code can then use parser and sequence metrics to characterize link behavior.
+The current application runs an in-process diagnostics flow: generated payloads are encoded as protocol packets, written to a `RingBuffer`, parsed back through the stream parser, observed by `SequenceTracker`, and summarized by `RuntimeSummary`.
+
+The transport layer remains available as the byte-stream abstraction for serial devices, with a POSIX backend in the current tree. It is not yet wired into the default runtime loop.
+
+## Application Flow
+
+The main user-facing workflow is:
+
+```text
+RuntimeConfig -> RuntimeSession -> RuntimeSummary
+```
+
+The executable entry point parses CLI arguments into `RuntimeConfig`, constructs a `RuntimeSession`, and starts the session. `RuntimeSession` owns the parser state required for the default diagnostics loop: `RingBuffer`, `ParseState`, working `PacketHeader`, `ProtocolStats`, and `SequenceTracker`.
+
+```text
+RuntimeSession
+  senderTick:
+    PayloadGenerator -> PacketEncoder -> RingBuffer
+  receiverTick:
+    RingBuffer -> Packet Parser -> SequenceTracker
+  summary:
+    ProtocolStats + SequenceStats + runtime timing -> RuntimeSummary
+```
+
+Runtime behavior:
+
+- `RuntimeConfig::packetCount` controls how many packets the session sends before stopping.
+- `RuntimeConfig::payloadSize` controls the generated incremental payload size.
+- `RuntimeConfig::sendRateHz` controls sender scheduling.
+- `senderTick()` emits a packet only when `std::chrono::steady_clock::now()` reaches `nextSendTime_`.
+- After each send, `nextSendTime_` advances by `1000 / sendRateHz` milliseconds.
+- `receiverTick()` drains all currently parseable packets from the ring buffer.
+- The main runtime loop sleeps for 1 ms per iteration, records start/end time, then prints a runtime summary.
+
+The synthetic runtime uses deterministic incremental payloads and sequence numbers. Users of the default application flow do not call `tryParsePacket()` directly; parsing is part of the runtime's internal receive path.
+
+## Runtime Configuration
+
+Default configuration:
+
+```text
+packetCount  100
+payloadSize  64 bytes
+sendRateHz   10 packets/sec
+```
+
+CLI options:
+
+```bash
+./build/usblink_app --count 25 --payload-size 128 --rate 1000
+```
+
+Supported flags:
+
+```text
+--count         number of packets to generate
+--payload-size  generated payload size in bytes
+--rate          sender rate in packets per second
+```
+
+The CLI parser maps values directly into `RuntimeConfig`. Use a positive `--rate` value.
 
 ## Protocol Frame
 
@@ -76,7 +145,7 @@ Current protocol constraints:
 
 ## Parser State Machine
 
-The parser operates on a rolling `RingBuffer` and explicit `ParseState`:
+The parser is the protocol engine used by `RuntimeSession`. It operates on a rolling `RingBuffer` and explicit `ParseState` owned by the runtime:
 
 ```text
 SeekMagic -> WaitHeader -> WaitPayload -> Validate
@@ -92,35 +161,7 @@ State responsibilities:
 - `WaitPayload`: wait until the entire payload declared by `payloadSize` is buffered.
 - `Validate`: compute CRC over the candidate frame. On success, emit one validated packet and consume the full frame. On failure, consume one byte and return to `SeekMagic`.
 
-`tryParsePacket()` returns at most one packet per call. Callers append bytes to the ring buffer, call the parser repeatedly, and retain parser state between calls.
-
-```cpp
-#include "usblink/core/RingBuffer.hpp"
-#include "usblink/protocol/PacketEncoder.hpp"
-
-#include <cstdint>
-#include <span>
-#include <vector>
-
-void onIncomingBytes(std::span<const uint8_t> incoming)
-{
-    static usblink::core::RingBuffer rxBuffer{8192};
-    static usblink::protocol::ParseState state{usblink::protocol::ParseState::SeekMagic};
-    static usblink::protocol::PacketHeader workingHeader{};
-    static usblink::protocol::ProtocolStats stats{};
-
-    rxBuffer.write(incoming);
-
-    usblink::protocol::PacketHeader parsedHeader{};
-    std::vector<uint8_t> parsedPayload;
-
-    while (usblink::protocol::tryParsePacket(
-        rxBuffer, state, workingHeader, parsedHeader, parsedPayload, stats))
-    {
-        // parsedHeader and parsedPayload describe one CRC-validated packet.
-    }
-}
-```
+`tryParsePacket()` returns at most one packet per call. `RuntimeSession::receiverTick()` calls it repeatedly until no complete packet is available, then passes validated sequence numbers to `SequenceTracker`. This keeps parser state ownership inside the runtime while preserving deterministic parser behavior for lower-level tests.
 
 ## Recovery Semantics
 
@@ -148,7 +189,9 @@ All rejection paths have explicit consumption behavior and update observability 
 
 ## Observability Metrics
 
-`ProtocolStats` is updated by the parser:
+`RuntimeSession` is the primary observability boundary for the application. It exposes `protocolStats()` and `sequenceStats()` for direct inspection, and `buildSummary()` for the combined runtime view.
+
+`ProtocolStats` is updated by the parser and retained by the runtime:
 
 ```text
 parsedPackets       accepted packets emitted by the parser
@@ -162,7 +205,28 @@ bytesReceived       caller-owned ingress counter
 totalPayloadBytes   accepted payload bytes
 ```
 
-`bytesReceived` is provided for higher-level integration; the parser does not own transport reads and therefore does not increment it internally.
+`bytesReceived` is provided for future transport integration; the parser does not own transport reads and therefore does not increment it internally in the current runtime loop.
+
+`RuntimeSummary` returns:
+
+```text
+packetsSent
+packetsReceived
+validPackets
+invalidPackets
+crcFailures
+malformedHeaders
+resyncEvents
+discardedBytes
+payloadBytes
+lostPackets
+duplicateOrReorderedPackets
+runtimeSeconds
+txRate
+rxRate
+```
+
+`printStats()` prints the same summary after a runtime session completes.
 
 ## Sequence Tracking
 
@@ -180,6 +244,16 @@ The first observed packet initializes the tracker. Forward gaps increase `lostPa
 ## Validation
 
 Catch2 coverage currently exercises:
+
+### Runtime Validation
+
+- RuntimeSession protocol and sequence statistics for the configured runtime flow.
+- RuntimeSummary fields for packet counts, payload bytes, loss/reordering, runtime duration, and TX/RX rates.
+- packet count configuration controlling generated packet volume,
+- payload size configuration controlling accepted payload byte totals,
+- runtime metrics for duration, TX rate, and RX rate.
+
+### Protocol Validation
 
 - complete valid packets,
 - partial headers,
@@ -207,6 +281,13 @@ cmake -S . -B build -DBUILD_TESTING=ON
 cmake --build build
 ```
 
+## Run Application
+
+```bash
+./build/usblink_app
+./build/usblink_app --count 25 --payload-size 128 --rate 1000
+```
+
 ## Run Tests
 
 ```bash
@@ -221,6 +302,6 @@ ctest --test-dir build --output-on-failure
 
 ## Roadmap
 
-- Expand protocol and transport metrics into long-run diagnostics reports.
+- Integrate the runtime loop with real serial transports.
 - Add fault-injection and soak-test scenarios.
 - Add additional transport backends behind `ISerialTransport`.

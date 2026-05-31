@@ -3,11 +3,13 @@
 ## Overview
 The serial transport layer provides a platform-independent API for byte-stream communication over USB virtual serial devices (for example STM32 CDC and Arduino USB serial). Its purpose is to isolate OS- and driver-specific details from higher-level application logic so protocol code remains portable, testable, and maintainable.
 
+The current concrete backend is the POSIX serial transport. The default runtime diagnostics flow is currently in-process and does not yet read from or write to a serial transport.
+
 ## `ISerialTransport` Interface
 `ISerialTransport` is the contract between application code and concrete transport backends.
 
 Why an interface is used:
-- Separates policy (application/protocol logic) from mechanism (POSIX/Win32 serial APIs).
+- Separates policy (application/protocol logic) from mechanism (backend serial APIs).
 - Enables multiple implementations behind one API (real device, mock/fake for tests).
 - Reduces platform conditionals in higher layers.
 
@@ -38,7 +40,7 @@ What it abstracts:
 [ ISerialTransport ]
        |
        v
-[ POSIX / Win32 Serial Backend ]
+[ POSIX Serial Backend ]
        |
        v
 [ OS Virtual COM Driver ]
