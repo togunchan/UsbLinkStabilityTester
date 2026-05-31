@@ -1,11 +1,16 @@
+#include "usblink/cli/CliArguments.hpp"
 #include "usblink/runtime/RuntimeConfig.hpp"
 #include "usblink/runtime/RuntimeSession.hpp"
 
-int main()
+int main(int argc, char *argv[])
 {
-    usblink::RuntimeConfig config;
-    usblink::RuntimeSession session(config);
-    session.start();
+    auto args = usblink::cli::parseArguments(argc, argv);
 
-    return 0;
+    usblink::RuntimeConfig cfg;
+    cfg.packetCount = args.packetCount;
+    cfg.payloadSize = args.payloadSize;
+    cfg.sendRateHz = args.sendRateHz;
+
+    usblink::RuntimeSession session(cfg);
+    session.start();
 }

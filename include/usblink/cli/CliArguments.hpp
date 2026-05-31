@@ -8,7 +8,8 @@ namespace usblink::cli
     struct CliArguments
     {
         uint64_t packetCount{100};
-        std::size_t payloadSize{64};
+        size_t payloadSize{64};
+        uint32_t sendRateHz{10};
     };
 
     CliArguments parseArguments(int argc, char *argv[]);

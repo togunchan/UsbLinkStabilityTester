@@ -19,6 +19,10 @@ namespace usblink::cli
             {
                 args.payloadSize = static_cast<std::size_t>(std::stoull(argv[++i]));
             }
+            else if (current == "--rate" && (i + 1) < argc)
+            {
+                args.sendRateHz = static_cast<uint32_t>(std::stoul(argv[++i]));
+            }
         }
         return args;
     }
