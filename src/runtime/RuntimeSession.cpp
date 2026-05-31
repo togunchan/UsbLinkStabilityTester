@@ -3,8 +3,12 @@
 #include "usblink/protocol/PacketEncoder.hpp"
 #include "usblink/protocol/PayloadGenerator.hpp"
 #include "usblink/runtime/RuntimeConfig.hpp"
+#include "usblink/runtime/RuntimeSession.hpp"
+#include "usblink/runtime/RuntimeSummary.hpp"
 #include <chrono>
 #include <cstdint>
+#include <iomanip>
+#include <ios>
 #include <iostream>
 #include <thread>
 
@@ -17,6 +21,7 @@ namespace usblink
 
     void RuntimeSession::start()
     {
+        startTime_ = std::chrono::steady_clock::now();
         running_ = true;
         run();
     }
@@ -35,6 +40,7 @@ namespace usblink
 
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
+        endTime_ = std::chrono::steady_clock::now();
         printStats();
     }
 
@@ -58,6 +64,7 @@ namespace usblink
             running_ = false;
             return;
         }
+        packetsSent_++;
     }
 
     void RuntimeSession::parseAvailablePackets()
@@ -74,12 +81,33 @@ namespace usblink
 
     void RuntimeSession::printStats()
     {
-        const auto &seq = sequenceTracker_.stats();
+        const auto summary = buildSummary();
 
-        std::cout << "Valid packets: " << protocolStats_.validPackets << '\n';
-        std::cout << "Payload bytes: " << protocolStats_.totalPayloadBytes << '\n';
-        std::cout << "Lost packets: " << seq.lostPackets << '\n';
-        std::cout << "Duplicates/Reordered: " << seq.duplicateOrReorderedPackets << '\n';
+        std::cout << "========== Runtime Summary ==========\n";
+
+        std::cout << "Packets sent: " << summary.packetsSent << '\n';
+        std::cout << "Packets received: " << summary.packetsReceived << '\n';
+
+        std::cout << "Valid packets: " << summary.validPackets << '\n';
+        std::cout << "Invalid packets: " << summary.invalidPackets << '\n';
+
+        std::cout << "CRC failures: " << summary.crcFailures << '\n';
+        std::cout << "Malformed headers: " << summary.malformedHeaders << '\n';
+
+        std::cout << "Resync events: " << summary.resyncEvents << '\n';
+        std::cout << "Discarded bytes: " << summary.discardedBytes << '\n';
+
+        std::cout << "Payload bytes: " << summary.payloadBytes << '\n';
+
+        std::cout << "Runtime: " << std::fixed << std::setprecision(2) << summary.runtimeSeconds
+                  << " sec" << '\n';
+        std::cout << "TX Rate: " << std::fixed << std::setprecision(2) << summary.txRate
+                  << " pkt/sec" << '\n';
+        std::cout << "Rx Rate: " << std::fixed << std::setprecision(2) << summary.rxRate
+                  << " pkt/sec" << '\n';
+
+        std::cout << "Lost packets: " << summary.lostPackets << '\n';
+        std::cout << "Duplicates/Reordered: " << summary.duplicateOrReorderedPackets << '\n';
     }
 
     bool RuntimeSession::isRunning() const noexcept
@@ -114,5 +142,42 @@ namespace usblink
     void RuntimeSession::receiverTick()
     {
         parseAvailablePackets();
+    }
+
+    RuntimeSummary RuntimeSession::buildSummary() const
+    {
+        RuntimeSummary summary;
+
+        const auto &seq = sequenceTracker_.stats();
+
+        summary.packetsSent = packetsSent_;
+        summary.packetsReceived = seq.receivedPackets;
+
+        summary.validPackets = protocolStats_.validPackets;
+        summary.invalidPackets = protocolStats_.invalidPackets;
+
+        summary.crcFailures = protocolStats_.crcFailures;
+        summary.malformedHeaders = protocolStats_.malformedHeaders;
+
+        summary.resyncEvents = protocolStats_.resyncEvents;
+        summary.discardedBytes = protocolStats_.discardedBytes;
+
+        summary.payloadBytes = protocolStats_.totalPayloadBytes;
+
+        summary.lostPackets = seq.lostPackets;
+        summary.duplicateOrReorderedPackets = seq.duplicateOrReorderedPackets;
+
+        const auto runtime = std::chrono::duration<double>(endTime_ - startTime_);
+
+        summary.runtimeSeconds = runtime.count();
+
+        if (summary.runtimeSeconds > 0.0)
+        {
+            summary.txRate = static_cast<double>(summary.packetsSent) / summary.runtimeSeconds;
+
+            summary.rxRate = static_cast<double>(summary.packetsReceived) / summary.runtimeSeconds;
+        }
+
+        return summary;
     }
 } // namespace usblink

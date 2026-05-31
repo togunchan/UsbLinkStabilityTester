@@ -6,6 +6,7 @@
 #include "usblink/protocol/ProtocolStats.hpp"
 #include "usblink/protocol/SequenceTracker.hpp"
 #include "usblink/runtime/RuntimeConfig.hpp"
+#include "usblink/runtime/RuntimeSummary.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -27,6 +28,7 @@ namespace usblink
         [[nodiscard]] bool isRunning() const noexcept;
         [[nodiscard]] const protocol::ProtocolStats &protocolStats() const noexcept;
         [[nodiscard]] const protocol::SequenceStats &sequenceStats() const noexcept;
+        [[nodiscard]] RuntimeSummary buildSummary() const;
 
     private:
         void senderTick();
@@ -41,5 +43,8 @@ namespace usblink
         uint32_t nextSequence_{0};
         RuntimeConfig config_;
         std::chrono::steady_clock::time_point nextSendTime_;
+        uint64_t packetsSent_{0};
+        std::chrono::steady_clock::time_point startTime_;
+        std::chrono::steady_clock::time_point endTime_;
     };
 } // namespace usblink
