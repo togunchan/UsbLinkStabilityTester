@@ -7,6 +7,7 @@
 #include "usblink/protocol/SequenceTracker.hpp"
 #include "usblink/runtime/RuntimeConfig.hpp"
 
+#include <chrono>
 #include <cstdint>
 
 namespace usblink
@@ -39,5 +40,6 @@ namespace usblink
         protocol::SequenceTracker sequenceTracker_{};
         uint32_t nextSequence_{0};
         RuntimeConfig config_;
+        std::chrono::steady_clock::time_point nextSendTime_;
     };
 } // namespace usblink

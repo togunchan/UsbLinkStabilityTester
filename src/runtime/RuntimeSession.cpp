@@ -3,12 +3,17 @@
 #include "usblink/protocol/PacketEncoder.hpp"
 #include "usblink/protocol/PayloadGenerator.hpp"
 #include "usblink/runtime/RuntimeConfig.hpp"
+#include <chrono>
 #include <cstdint>
 #include <iostream>
+#include <thread>
 
 namespace usblink
 {
-    RuntimeSession::RuntimeSession(RuntimeConfig config) : config_(config) {}
+    RuntimeSession::RuntimeSession(RuntimeConfig config)
+        : config_(config), nextSendTime_(std::chrono::steady_clock::now())
+    {
+    }
 
     void RuntimeSession::start()
     {
@@ -27,6 +32,8 @@ namespace usblink
             {
                 running_ = false;
             }
+
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         printStats();
     }
@@ -42,6 +49,7 @@ namespace usblink
 
         auto packet = protocol::encodePacket(hdr, payload);
 
+        const auto rate = config_.sendRateHz == 0 ? 1U : config_.sendRateHz;
         const bool written = ringBuffer_.write(packet);
 
         if (!written)
@@ -91,7 +99,16 @@ namespace usblink
 
     void RuntimeSession::senderTick()
     {
+        const auto now = std::chrono::steady_clock::now();
+
+        if (now < nextSendTime_)
+            return;
+
         generateAndInjectPacket();
+
+        const auto interval = std::chrono::milliseconds(1000 / config_.sendRateHz);
+
+        nextSendTime_ += interval;
     }
 
     void RuntimeSession::receiverTick()

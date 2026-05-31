@@ -1,7 +1,11 @@
-#include <iostream>
+#include "usblink/runtime/RuntimeConfig.hpp"
+#include "usblink/runtime/RuntimeSession.hpp"
 
 int main()
 {
-    std::cout << "UsbLinkStabilityTester starting..." << std::endl;
+    usblink::RuntimeConfig config;
+    usblink::RuntimeSession session(config);
+    session.start();
+
     return 0;
 }

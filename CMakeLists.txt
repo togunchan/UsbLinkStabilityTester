@@ -8,6 +8,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 add_library(usblink
+    src/cli/CliArguments.cpp
     src/common/Dummy.cpp
     src/protocol/PacketEncoder.cpp
     src/protocol/PayloadGenerator.cpp
