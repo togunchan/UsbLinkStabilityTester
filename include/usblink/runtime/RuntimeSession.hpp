@@ -5,6 +5,7 @@
 #include "usblink/protocol/PacketEncoder.hpp"
 #include "usblink/protocol/ProtocolStats.hpp"
 #include "usblink/protocol/SequenceTracker.hpp"
+#include "usblink/runtime/RuntimeConfig.hpp"
 
 #include <cstdint>
 
@@ -13,7 +14,7 @@ namespace usblink
     class RuntimeSession
     {
     public:
-        RuntimeSession() = default;
+        explicit RuntimeSession(RuntimeConfig config);
 
         void start();
         void stop();
@@ -27,13 +28,16 @@ namespace usblink
         [[nodiscard]] const protocol::SequenceStats &sequenceStats() const noexcept;
 
     private:
+        void senderTick();
+        void receiverTick();
+
         bool running_{false};
         core::RingBuffer ringBuffer_{8192};
         protocol::ParseState parseState_{protocol::ParseState::SeekMagic};
         protocol::PacketHeader workingHeader_{};
         protocol::ProtocolStats protocolStats_{};
         protocol::SequenceTracker sequenceTracker_{};
-        static constexpr uint32_t kMaxPacketCount = 100;
         uint32_t nextSequence_{0};
+        RuntimeConfig config_;
     };
 } // namespace usblink

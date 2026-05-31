@@ -2,11 +2,14 @@
 #include "usblink/protocol/Packet.hpp"
 #include "usblink/protocol/PacketEncoder.hpp"
 #include "usblink/protocol/PayloadGenerator.hpp"
+#include "usblink/runtime/RuntimeConfig.hpp"
 #include <cstdint>
 #include <iostream>
 
 namespace usblink
 {
+    RuntimeSession::RuntimeSession(RuntimeConfig config) : config_(config) {}
+
     void RuntimeSession::start()
     {
         running_ = true;
@@ -17,10 +20,10 @@ namespace usblink
     {
         while (running_)
         {
-            generateAndInjectPacket();
-            parseAvailablePackets();
+            senderTick();
+            receiverTick();
 
-            if (nextSequence_ >= kMaxPacketCount)
+            if (nextSequence_ >= config_.packetCount)
             {
                 running_ = false;
             }
@@ -30,7 +33,7 @@ namespace usblink
 
     void RuntimeSession::generateAndInjectPacket()
     {
-        auto payload = protocol::PayloadGenerator::generateIncremental(64);
+        auto payload = protocol::PayloadGenerator::generateIncremental(config_.payloadSize);
 
         protocol::PacketHeader hdr{};
         hdr.magic = protocol::MAGIC;
@@ -84,5 +87,15 @@ namespace usblink
     const protocol::SequenceStats &RuntimeSession::sequenceStats() const noexcept
     {
         return sequenceTracker_.stats();
+    }
+
+    void RuntimeSession::senderTick()
+    {
+        generateAndInjectPacket();
+    }
+
+    void RuntimeSession::receiverTick()
+    {
+        parseAvailablePackets();
     }
 } // namespace usblink
