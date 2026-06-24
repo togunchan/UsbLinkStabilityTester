@@ -15,6 +15,7 @@ add_library(usblink
     src/protocol/SequenceTracker.cpp
     src/runtime/RuntimeSession.cpp
     src/core/RingBuffer.cpp
+    src/validation/IntegrityEvaluator.cpp
 )
 
 target_include_directories(usblink
@@ -59,6 +60,7 @@ if(BUILD_TESTING)
         tests/protocol/PayloadGeneratorTests.cpp
         tests/protocol/SequenceTrackerTests.cpp
         tests/runtime/RuntimeSessionTests.cpp
+        tests/validation/IntegrityEvaluatorTests.cpp
     )
 
     target_link_libraries(usblink_tests
