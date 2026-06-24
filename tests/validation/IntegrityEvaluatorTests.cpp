@@ -48,6 +48,20 @@ TEST_CASE("IntegrityEvaluator passes when RuntimeSummary counters are within pol
     REQUIRE(result.verdict == usblink::validation::IntegrityVerdict::Pass);
 }
 
+TEST_CASE("IntegrityEvaluator fails when default policy sees a CRC failure",
+          "[validation][integrity]")
+{
+    usblink::validation::IntegrityPolicy policy;
+
+    usblink::RuntimeSummary summary;
+    summary.crcFailures = 1U;
+
+    const auto result = usblink::validation::evaluateIntegrity(summary, policy);
+
+    REQUIRE(result.verdict == usblink::validation::IntegrityVerdict::Fail);
+    REQUIRE(hasReason(result, "CRC failures detected"));
+}
+
 TEST_CASE("IntegrityEvaluator fails when CRC failures exceed policy",
           "[validation][integrity]")
 {

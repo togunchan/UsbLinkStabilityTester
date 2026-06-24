@@ -5,12 +5,43 @@
 #include "usblink/runtime/RuntimeConfig.hpp"
 #include "usblink/runtime/RuntimeSession.hpp"
 #include "usblink/runtime/RuntimeSummary.hpp"
+#include "usblink/validation/IntegrityEvaluator.hpp"
+#include "usblink/validation/IntegrityPolicy.hpp"
+#include "usblink/validation/IntegrityResult.hpp"
 #include <chrono>
 #include <cstdint>
 #include <iomanip>
 #include <ios>
 #include <iostream>
 #include <thread>
+
+namespace
+{
+    usblink::validation::IntegrityPolicy makeDefaultIntegrityPolicy()
+    {
+        usblink::validation::IntegrityPolicy policy;
+        policy.maxCrcFailures = 0;
+        policy.maxMalformedHeaders = 0;
+        policy.maxLostPackets = 0;
+        policy.maxDuplicateOrReorderedPackets = 0;
+        policy.maxResyncEvents = 0;
+        return policy;
+    }
+
+    const char *toString(usblink::validation::IntegrityVerdict verdict)
+    {
+        switch (verdict)
+        {
+        case usblink::validation::IntegrityVerdict::Pass:
+            return "PASS";
+        case usblink::validation::IntegrityVerdict::Warning:
+            return "WARNING";
+        case usblink::validation::IntegrityVerdict::Fail:
+            return "FAIL";
+        }
+        return "UNKNOWN";
+    }
+} // namespace
 
 namespace usblink
 {
@@ -82,6 +113,8 @@ namespace usblink
     void RuntimeSession::printStats()
     {
         const auto summary = buildSummary();
+        const auto policy = makeDefaultIntegrityPolicy();
+        const auto integrity = validation::evaluateIntegrity(summary, policy);
 
         std::cout << "========== Runtime Summary ==========\n";
 
@@ -103,11 +136,23 @@ namespace usblink
                   << " sec" << '\n';
         std::cout << "TX Rate: " << std::fixed << std::setprecision(2) << summary.txRate
                   << " pkt/sec" << '\n';
-        std::cout << "Rx Rate: " << std::fixed << std::setprecision(2) << summary.rxRate
+        std::cout << "RX Rate: " << std::fixed << std::setprecision(2) << summary.rxRate
                   << " pkt/sec" << '\n';
 
         std::cout << "Lost packets: " << summary.lostPackets << '\n';
         std::cout << "Duplicates/Reordered: " << summary.duplicateOrReorderedPackets << '\n';
+
+        std::cout << "\n========== Validation ==========\n";
+        std::cout << "Verdict: " << toString(integrity.verdict) << '\n';
+
+        if (!integrity.reasons.empty())
+        {
+            std::cout << "Reasons:\n";
+            for (const auto &reason : integrity.reasons)
+            {
+                std::cout << "- " << reason << '\n';
+            }
+        }
     }
 
     bool RuntimeSession::isRunning() const noexcept
